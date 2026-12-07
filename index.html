@@ -184,6 +184,7 @@ button:focus-visible,a:focus-visible{outline:2px solid #5B8CFF;outline-offset:2p
 .inst-note{margin:0;max-width:320px;font:500 14px/1.5 var(--f-body);color:#FFD9CF}
 .inst-skip{margin-top:18px;background:none;border:0;color:#FFB9A8;font:600 14px var(--f-body);text-decoration:underline;cursor:pointer}
 .goalwin{text-align:center;display:flex;flex-direction:column;align-items:center;gap:6px}
+.jn h3{margin:0 0 4px}.jn p{margin:0 0 8px}
 .gw-badge{font-size:44px;line-height:1;animation:popn .7s cubic-bezier(.3,1.5,.5,1) both}
 .goalwin p{color:var(--ink)!important;font-size:15px}
 .gw-note{text-align:center;font-size:12.5px!important}
@@ -1796,8 +1797,10 @@ function goalSheet(g,st){
   const k=todayKey();S.days[k]=(S.days[k]||0)+1;persist();updateGoal();
   if(S.days[k]===S.goal){playChime();setTimeout(()=>goalSheet(S.goal,streak()),700);}
   syncSoon();
+  swipeTag();
   setTimeout(maybeRefill,1700);setTimeout(maybeA2HS,600);
   setTimeout(maybeSaveTip,900);
+  setTimeout(maybeNotifPrompt,1300);
 }
 function updateGoal(){
   const g=$('goal');if(!g)return;const p=Math.min(1,readToday()/S.goal),C=2*Math.PI*11;
@@ -1934,7 +1937,7 @@ function showReg(step,edit=false){
       S.profile={...regDraft,termsVersion:TERMS_V,consentAt:new Date().toISOString(),joinedAt:S.profile?.joinedAt||new Date().toISOString()};
       S.guest=false;regDraft={};persist();
       o.hidden=true;o.innerHTML='';render();updateGoal();playChime();if(typeof dzAfterLogin==='function')dzAfterLogin();
-      const ok=DBH?await saveMember():await sendSignup(S.profile.returning&&first?'return':first?'join':'update');syncSoon();if(first)track('join');
+      const ok=DBH?await saveMember():await sendSignup(S.profile.returning&&first?'return':first?'join':'update');syncSoon();if(first)track('join');pushTags();
       toast(first?`Welcome to OralWatch, ${S.profile.name.replace(/^dr\.?\s*\.?\s*/i,'').split(' ')[0]}`:(ok?'Profile updated':'Saved on this device'));
     };
   }
@@ -2073,6 +2076,7 @@ function profile(){
    <h3>Your topics</h3><p>${S.interests.length?esc(S.interests.join(', ')):'All topics, in the default order.'}</p><div class="grid"><button id="p-int">Edit topics</button></div>
    <h3>Appearance</h3>${seg('p-theme',[['system','Automatic'],['light','Light'],['dark','Dark']],S.theme)}${seg('p-ts',[['s','Small text'],['m','Medium'],['l','Large']],S.textSize)}
    ${badgeRow()}
+   ${pushLabel()?`<h3>Notifications</h3><div class="grid"><button id="p-push">${esc(pushLabel())}</button>${pushReady()&&Notification.permission==='granted'?`<button id="p-nudge">${S.nudge===false?'Daily reminder: off (tap to turn on)':'Reminder on days I haven\'t opened OralWatch: on'}</button>`:''}</div>`:''}
    <h3>Live papers and news</h3><p>${esc(liveStatus)} Your likes, saves and streak stay on this device.</p>
    <h3>Ideas for OralWatch?</h3><p>Suggest a topic or a change straight to the app's creator.</p><div class="grid"><button id="p-fb">Write to Dr Manish S. Tiwari</button></div>
    <h3>Account</h3><div class="grid">${p?'<button id="p-edit">Edit profile</button><button id="p-out">Log out</button>':'<button id="p-in">Log in with mobile number</button>'}<button id="iv-p">Invite a colleague</button><button id="rt-p">Rate OralWatch</button><button id="p-report">Report a problem</button><button id="unread">Mark all as unread</button><button id="replay">Replay intro</button>${isStandalone()?'':'<button id="p-a2hs">Add to home screen</button>'}<button id="p-del" class="danger">Delete my data</button></div>
@@ -2083,7 +2087,7 @@ function profile(){
   q('#p-join')&&(q('#p-join').onclick=()=>{closeSheet();showReg(1);});
   q('#p-edit')&&(q('#p-edit').onclick=()=>{closeSheet();showReg(1,true);});
   q('#p-in')&&(q('#p-in').onclick=()=>{closeSheet();showReturn();});
-  q('#p-out')&&(q('#p-out').onclick=()=>{S.profile=null;S.guest=false;persist();track('logout');closeSheet();toast('Logged out. Your reading history stays on this phone.');showWelcome();});
+  q('#p-out')&&(q('#p-out').onclick=()=>{S.profile=null;S.guest=false;persist();track('logout');pushTags();closeSheet();toast('Logged out. Your reading history stays on this phone.');showWelcome();});
   q('#p-goal').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;S.goal=+b.dataset.v;persist();syncSoon();updateGoal();profile();};
   q('#p-theme').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;S.theme=b.dataset.v;persist();syncSoon();applyPrefs();profile();};
   q('#p-ts').onclick=e=>{const b=e.target.closest('[data-v]');if(!b)return;S.textSize=b.dataset.v;persist();syncSoon();applyPrefs();profile();};
@@ -2092,6 +2096,8 @@ function profile(){
   q('#iv-p').onclick=()=>inviteSheet('profile'); q('#rt-p').onclick=()=>rateSheet('profile');
   q('#p-fb').onclick=()=>{track('fb-open-profile');feedbackSheet('New topic');};
   q('#p-badge')&&(q('#p-badge').onclick=toggleBadge);
+  q('#p-push')&&(q('#p-push').onclick=togglePush);
+  q('#p-nudge')&&(q('#p-nudge').onclick=()=>{S.nudge=S.nudge===false;persist();syncSoon();pushTags();track(S.nudge?'nudge-on':'nudge-off');toast(S.nudge?'Daily reminder on':'Daily reminder off');profile();});
   q('#unread').onclick=()=>{S.seen=[];persist();syncSoon();closeSheet();topic=null;render();toast('All shots marked unread');};
   q('#replay').onclick=()=>{closeSheet();replaySplash();};
   q('#p-admin')&&(q('#p-admin').onclick=adminSheet);
@@ -2172,9 +2178,9 @@ async function sendSignup(kind){
   try{await fetch(SIGNUP.url,{method:'POST',mode:'no-cors',body:d});return true;}catch(e){return false;}
 }
 /* Add to home screen: offered once the reader has swiped 8 cards in a visit; at most 3 times, 5 days apart. */
-let deferredInstall=null, sessionSeen=0;
+let deferredInstall=null, sessionSeen=0, a2hsThisVisit=false;
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;});
-addEventListener('appinstalled',()=>{S.a2hs={...(S.a2hs||{}),done:1};persist();track('install');});
+addEventListener('appinstalled',()=>{S.a2hs={...(S.a2hs||{}),done:1};persist();track('install');pushTags();});
 const isStandalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const isIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent);
 function maybeA2HS(){
@@ -2187,7 +2193,7 @@ function maybeA2HS(){
   if(a.last&&Date.now()-a.last<5*864e5)return;
   if(!deferredInstall&&!ios&&!(isAndroid()&&!canOneTap()))return;
   S.a2hs={...a,n:(a.n||0)+1,last:Date.now(),ld:todayKey()};persist();
-  a2hsSheet();
+  a2hsThisVisit=true;a2hsSheet();
 }
 /* ---- iPhone: picture guide, "open in Safari" helper, gentle reminder banner ---- */
 const INSTALL_URL='https://oralwatch.drmanishtiwari.com/install';
@@ -2364,7 +2370,84 @@ async function refreshLive(){
   setInterval(refreshLive,30*60e3);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshLive();});
 })();
-if('serviceWorker' in navigator&&location.protocol==='https:'){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}
+/* ---- Push notifications (OneSignal), as in FlapShots. The SDK shares sw.js; a soft question comes first, the browser's own prompt only on "Yes".
+   Nothing loads until OS_APP holds OralWatch's own OneSignal App ID (OneSignal > Settings > Keys & IDs).
+   What readers get (sent by the GitHub workflows in .github): an alert when new cards are added; a paper of the day on other mornings;
+   a midday and an evening reminder only on days they haven't read a card (switch in Profile); a Sunday round-up for readers away a while. ---- */
+const OS_APP='', OS_SAFARI='';
+const pushOK=()=>'Notification' in window&&'serviceWorker' in navigator&&'PushManager' in window&&location.protocol==='https:';
+const pushReady=()=>!!OS_APP&&pushOK();
+window.OneSignalDeferred=window.OneSignalDeferred||[];
+function loadOneSignal(){
+  if(window.__osl||!pushReady())return; window.__osl=1;
+  const sc=document.createElement('script');sc.src='https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js';sc.defer=true;document.head.appendChild(sc);
+  OneSignalDeferred.push(async OneSignal=>{
+    try{
+      await OneSignal.init({appId:OS_APP,...(OS_SAFARI?{safari_web_id:OS_SAFARI}:{}),
+        serviceWorkerPath:'sw.js',serviceWorkerParam:{scope:'/'},notifyButton:{enable:false},autoResubscribe:true});
+      OneSignal.Notifications.addEventListener('permissionChange',g=>track(g?'push-on':'push-off'));
+      pushTags();
+    }catch(e){}
+  });
+}
+if(pushReady())addEventListener('load',()=>setTimeout(loadOneSignal,1500));
+/* Tags let the workflows pick who gets what: member and installed (weekly join and install reminders), ios,
+   d = IST day number of the last visit, s = IST day of the last card read, nudge = on/off for the daily reminders. */
+const istDay=()=>Math.floor((Date.now()+19800e3)/864e5);
+let tagDay=0, swipeDay=0;
+function swipeTag(){const d=istDay();if(swipeDay===d)return;try{if(window.OneSignal&&OneSignal.User){OneSignal.User.addTag('s',String(d));swipeDay=d;}}catch(e){}}
+function pushTags(){
+  try{if(!window.OneSignal||!OneSignal.User)return;
+    const t={member:S.profile?'yes':'no',installed:isStandalone()||(S.a2hs||{}).done?'yes':'no',ios:isIOS()?'yes':'no',
+      d:String(istDay()),nudge:S.nudge===false?'off':'on',v:String(S.vid||'')};
+    if((S.days||{})[todayKey()]){t.s=String(istDay());swipeDay=istDay();}
+    tagDay=istDay();
+    if(S.profile){t.role=String(S.profile.role||'').slice(0,40);t.focus=String(S.profile.focus||'').slice(0,20);}
+    OneSignal.User.addTags(t);}catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&tagDay&&tagDay!==istDay())pushTags();});
+function askPush(){
+  track('push-yes');
+  if(window.OneSignal&&OneSignal.Notifications&&OneSignal.Notifications.requestPermission){OneSignal.Notifications.requestPermission().catch(()=>{});}
+  else if('Notification' in window){Notification.requestPermission().then(()=>loadOneSignal());}
+}
+/* The question appears at the 6th card of a visit, not in a visit that already showed the install sheet; 3 days apart, 5 times at most. */
+let notifAsked=false;
+function maybeNotifPrompt(){
+  if(notifAsked||!pushReady()||Notification.permission!=='default'||tab!=='feed')return;
+  if(!$('sheet').hidden||!$('acct').hidden||$('ios-banner'))return;
+  if(a2hsThisVisit||sessionSeen!==6)return;
+  const p=S.np||{}; if((p.n||0)>=5||(p.at&&Date.now()-p.at<3*864e5))return;
+  notifAsked=true;S.np={n:(p.n||0)+1,at:Date.now()};persist();track('push-ask');
+  const sh=openSheet(`<div class="jn"><h3>Get new cards as they land?</h3><p>An alert when new dental papers, guidelines and oral cancer cards are added, and a reminder only on days you haven't opened OralWatch. Turn either off any time in Profile.</p></div>
+    <div class="row"><button class="btn primary" id="np-yes">Yes, notify me</button><button class="btn ghost" id="np-no">Not now</button></div>`);
+  sh.querySelector('#np-yes').onclick=()=>{closeSheet();askPush();};
+  sh.querySelector('#np-no').onclick=()=>{closeSheet();track('push-later');};
+}
+function pushLabel(){
+  if(!OS_APP)return null;
+  if(!pushOK())return isIOS()&&!isStandalone()?'Notifications: add to home screen first':null;
+  const p=Notification.permission;
+  if(p==='denied')return 'Notifications: blocked in browser settings';
+  if(p==='granted')return (window.OneSignal&&OneSignal.User&&OneSignal.User.PushSubscription&&OneSignal.User.PushSubscription.optedIn===false)?'Notifications: off (tap to turn on)':'Notifications: on (tap to turn off)';
+  return 'Turn on notifications for new cards';
+}
+function togglePush(){
+  if(!pushOK()){if(isIOS()&&!isStandalone()){closeSheet();setTimeout(a2hsSheet,250);}return;}
+  const p=Notification.permission;
+  if(p==='default'){closeSheet();askPush();return;}
+  if(p==='granted'&&window.OneSignal&&OneSignal.User){const sub=OneSignal.User.PushSubscription;
+    if(sub.optedIn===false){sub.optIn();track('push-optin');toast('Notifications on');}else{sub.optOut();track('push-optout');toast('Notifications off');}
+    closeSheet();return;}
+  toast('Allow notifications for this site in your browser settings');
+}
+/* Join link (?join=1, used by the weekly reminder notification): opens the sign-up form for guests. */
+if(new URLSearchParams(location.search).has('join')){
+  history.replaceState(null,'',location.pathname);track('join-link');
+  if(!S.profile)setTimeout(()=>{if(!S.profile&&$('acct').hidden)showReg(1);},2500);
+}
+/* where push works, OneSignal registers this same sw.js (with its own parameters); registering it here too would swap the two back and forth */
+if('serviceWorker' in navigator&&location.protocol==='https:'&&!pushReady()){addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));}
 
 /* ---- App-icon badge: the number of cards this reader has not seen yet (all topics; hidden cards left out; shows 99 at most).
    Works where the browser has the Badging API: home-screen app on iPhone/iPad (iOS 16.4+, needs notifications allowed),

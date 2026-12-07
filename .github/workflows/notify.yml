@@ -1,0 +1,42 @@
+# Sends one push notification whenever new cards reach cards.json on main (the "Refill" pipeline or a manual update),
+# listing the new cards. Only people who allowed notifications get it.
+# Needs the repository variable ONESIGNAL_APP_ID and the secret ONESIGNAL_API_KEY; without them it does nothing.
+name: Notify new cards
+on:
+  push:
+    branches: [main]
+    paths: [cards.json]
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build and send the notification
+        env:
+          ONESIGNAL_APP_ID: ${{ vars.ONESIGNAL_APP_ID }}
+          ONESIGNAL_API_KEY: ${{ secrets.ONESIGNAL_API_KEY }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -z "$ONESIGNAL_API_KEY" ] || [ -z "$ONESIGNAL_APP_ID" ]; then echo "OneSignal not set up yet; skipping"; exit 0; fi
+          git show "$BEFORE:cards.json" > prev.json 2>/dev/null || git show HEAD~1:cards.json > prev.json 2>/dev/null || echo '{"cards":[]}' > prev.json
+          python3 - <<'PY'
+          import json,os
+          cur=json.load(open('cards.json'))['cards']; prev={c.get('id') for c in json.load(open('prev.json')).get('cards',[])}
+          new=[c for c in cur if c.get('id') and c.get('head') and c['id'] not in prev]
+          if not new:
+              open('skip','w').write('1'); raise SystemExit
+          n=len(new); heads=[c['head'] for c in new[:2]]
+          body={"app_id":os.environ['ONESIGNAL_APP_ID'],"included_segments":["Total Subscriptions"],
+                "headings":{"en":f"OralWatch: {n} new card{'s' if n>1 else ''} today"},
+                "contents":{"en":" · ".join(heads)+(" and more" if n>2 else "")},
+                "url":"https://oralwatch.drmanishtiwari.com/?c=db-"+new[0]['id'],
+                "web_push_topic":"daily-cards","chrome_web_icon":"https://oralwatch.drmanishtiwari.com/icon-192.png"}
+          json.dump(body,open('body.json','w'))
+          print(body['headings']['en'],'|',body['contents']['en'])
+          PY
+          if [ -f skip ]; then echo "No new cards"; exit 0; fi
+          curl -sS -X POST "https://api.onesignal.com/notifications?c=push" \
+            -H "Authorization: Key $ONESIGNAL_API_KEY" -H "Content-Type: application/json" \
+            --data @body.json
