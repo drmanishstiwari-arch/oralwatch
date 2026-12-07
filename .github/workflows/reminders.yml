@@ -1,0 +1,50 @@
+# Weekly reminder notifications, sent only to people who allowed notifications:
+#   Tuesday 7:30 pm IST  -> guests (tag member=no): join free to get their own topics first
+#   Friday  7:30 pm IST  -> people still using the browser (tag installed=no, not iPhone): add to home screen
+# Each person drops out automatically once they join or install (the app updates their tags).
+# Nothing is sent until ONESIGNAL_APP_ID and ONESIGNAL_API_KEY are set. To pause: Actions > "Weekly reminders" > Disable workflow.
+name: Weekly reminders
+on:
+  schedule:
+    - cron: '0 14 * * 2'
+    - cron: '0 14 * * 5'
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: 'join or install'
+        required: true
+        default: 'join'
+      dry_run:
+        description: 'yes = print the notification only, do not send'
+        required: true
+        default: 'yes'
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send the reminder
+        env:
+          ONESIGNAL_APP_ID: ${{ vars.ONESIGNAL_APP_ID }}
+          ONESIGNAL_API_KEY: ${{ secrets.ONESIGNAL_API_KEY }}
+          KIND: ${{ github.event.inputs.kind || (github.event.schedule == '0 14 * * 2' && 'join' || 'install') }}
+          DRY: ${{ github.event.inputs.dry_run || 'no' }}
+        run: |
+          python3 - <<'PY'
+          import json,os
+          k=os.environ['KIND']; site="https://oralwatch.drmanishtiwari.com/"
+          base={"app_id":os.environ.get('ONESIGNAL_APP_ID',''),"chrome_web_icon":site+"icon-192.png","web_push_topic":"reminder-"+k}
+          if k=='join':
+              base.update({"filters":[{"field":"tag","key":"member","relation":"=","value":"no"}],
+                "headings":{"en":"Make OralWatch yours"},
+                "contents":{"en":"Join free in 30 seconds: your topics first, your streak saved, and free case discussion with Dr Manish."},
+                "url":site+"?join=1"})
+          else:
+              base.update({"filters":[{"field":"tag","key":"installed","relation":"=","value":"no"},{"field":"tag","key":"ios","relation":"!=","value":"yes"}],
+                "headings":{"en":"Add OralWatch to your home screen"},
+                "contents":{"en":"Open your daily dental evidence in one tap, full screen, like an app. Takes 10 seconds."},
+                "url":site+"?install=1"})
+          json.dump(base,open('body.json','w')); print(json.dumps(base,indent=1,ensure_ascii=False))
+          PY
+          if [ "$DRY" = "yes" ]; then echo "Dry run: not sent"; exit 0; fi
+          if [ -z "$ONESIGNAL_API_KEY" ] || [ -z "$ONESIGNAL_APP_ID" ]; then echo "OneSignal not set up yet; skipping"; exit 0; fi
+          curl -sS -X POST "https://api.onesignal.com/notifications?c=push" -H "Authorization: Key $ONESIGNAL_API_KEY" -H "Content-Type: application/json" --data @body.json
