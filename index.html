@@ -1398,6 +1398,7 @@ function installNow(){T_('shared-install');const ev=deferredInstall;if(ev){defer
 function sharedArrival(what){
   T_('shared-open-'+what);
   const o=$('acct'); if(!o.hidden&&!S.profile){o.hidden=true;o.innerHTML='';}
+  if(!S.profile)sharedGate=sessionSeen+3;
   if(isStandalone()||(S.a2hs||{}).done)return;
   let shown=false;
   const offer=()=>{
@@ -2178,22 +2179,27 @@ async function sendSignup(kind){
   try{await fetch(SIGNUP.url,{method:'POST',mode:'no-cors',body:d});return true;}catch(e){return false;}
 }
 /* Add to home screen: offered once the reader has swiped 8 cards in a visit; at most 3 times, 5 days apart. */
-let deferredInstall=null, sessionSeen=0, a2hsThisVisit=false;
-addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferredInstall=e;});
+let deferredInstall=null, sessionSeen=0, a2hsThisVisit=false, sharedGate=0;
+const FROM_LINK=/[?&](c|t|install)=?/.test(location.search);
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();if(/SamsungBrowser/i.test(navigator.userAgent))return;deferredInstall=e;});
 addEventListener('appinstalled',()=>{S.a2hs={...(S.a2hs||{}),done:1};persist();track('install');pushTags();});
 const isStandalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
 const isIOS=()=>/iphone|ipad|ipod/i.test(navigator.userAgent);
 function maybeA2HS(){
   sessionSeen++;
-  const a=S.a2hs||{}, ios=isIOS();
-  if(sessionSeen<2||isStandalone()||a.done)return;
+  if(sharedGate&&sessionSeen>=sharedGate&&!S.profile&&$('acct').hidden){sharedGate=0;$('sa-bar')&&$('sa-bar').remove();if(!$('sheet').hidden)closeSheet();track('shared-welcome');showWelcome();return;}
+  const a=S.a2hs||{}, ios=isIOS(), day=todayKey();
+  if(isStandalone()||a.done||a2hsThisVisit)return;
   if(!$('sheet').hidden||!$('acct').hidden||$('ios-banner'))return;
-  if(ios&&(a.n||0)>=1){showIosBanner();return;}   /* iPhone: full picture guide once, then a small banner on later visits */
-  if((a.n||0)>=3)return;
-  if(a.last&&Date.now()-a.last<5*864e5)return;
-  if(!deferredInstall&&!ios&&!(isAndroid()&&!canOneTap()))return;
-  S.a2hs={...a,n:(a.n||0)+1,last:Date.now(),ld:todayKey()};persist();
-  a2hsThisVisit=true;a2hsSheet();
+  const canShow=!!deferredInstall||ios||(isAndroid()&&!canOneTap());
+  if(!canShow)return;                                   /* e.g. desktop browsers that cannot install */
+  /* arrived from a shared card, tip or the install link: offer it after the first card, on every such visit */
+  if(FROM_LINK){a2hsThisVisit=true;S.a2hs={...a,n:(a.n||0)+1,last:Date.now(),ld:day};persist();track('a2hs-fromlink');a2hsSheet();return;}
+  /* otherwise: from the 2nd card, once a day, alternating the full prompt and the small banner; 20 reminders in all */
+  if(sessionSeen<2||a.ld===day||a.bd===day||(a.n||0)+(a.bn||0)>=20)return;
+  a2hsThisVisit=true;
+  if((a.n||0)<=(a.bn||0)){S.a2hs={...a,n:(a.n||0)+1,last:Date.now(),ld:day};persist();a2hsSheet();}
+  else showIosBanner();
 }
 /* ---- iPhone: picture guide, "open in Safari" helper, gentle reminder banner ---- */
 const INSTALL_URL='https://oralwatch.drmanishtiwari.com/install';
@@ -2253,22 +2259,24 @@ function wireIosGuide(sh){
 function hideIosBanner(){const b=$('ios-banner');if(b)b.remove();}
 let iosBannerShown=false;
 function showIosBanner(){
-  const a=S.a2hs||{}, now=Date.now();
-  const day=todayKey();
-  if(iosBannerShown||(a.bn||0)>=6)return;          /* at most 6 reminders in all */
-  if(a.bd===day||a.ld===day)return;                 /* at most one a day, never on the day of the full guide */
+  const a=S.a2hs||{}, day=todayKey();
+  if(iosBannerShown)return;
   iosBannerShown=true;
-  S.a2hs={...a,bn:(a.bn||0)+1,bl:now,bd:day};persist();track('ios-banner');
-  document.body.insertAdjacentHTML('beforeend',`<div class="ios-banner" id="ios-banner" role="dialog" aria-label="Add OralWatch to your home screen"><svg viewBox="0 0 120 120" aria-hidden="true"><use href="#brandmark"/></svg><div class="ib-t"><b>Add OralWatch to your home screen</b><span>Opens in one tap, like an app</span></div><button class="ib-how" id="ib-how">How?</button><button class="ib-x" id="ib-x" aria-label="Close">×</button></div>`);
-  $('ib-how').onclick=()=>{hideIosBanner();a2hsSheet();};
-  $('ib-x').onclick=()=>{hideIosBanner();track('ios-banner-close');};
+  S.a2hs={...a,bn:(a.bn||0)+1,bl:Date.now(),bd:day};persist();track('install-banner');
+  const one=!!deferredInstall;
+  document.body.insertAdjacentHTML('beforeend',`<div class="ios-banner" id="ios-banner" role="dialog" aria-label="Add OralWatch to your home screen"><svg viewBox="0 0 120 120" aria-hidden="true"><use href="#brandmark"/></svg><div class="ib-t"><b>Add OralWatch to your home screen</b><span>${one?'One tap, opens like an app':'Opens in one tap, like an app'}</span></div><button class="ib-how" id="ib-how">${one?'Install':'How?'}</button><button class="ib-x" id="ib-x" aria-label="Close">×</button></div>`);
+  $('ib-how').onclick=async()=>{hideIosBanner();track('install-banner-tap');
+    if(one&&deferredInstall){const ev=deferredInstall;deferredInstall=null;ev.prompt();try{const r=await ev.userChoice;if(r.outcome==='accepted'){S.a2hs={...(S.a2hs||{}),done:1};persist();track('install');}}catch(e){}}
+    else a2hsSheet();};
+  $('ib-x').onclick=()=>{hideIosBanner();track('install-banner-close');};
 }
 if(isIOS()&&isStandalone()&&!(S.a2hs||{}).done){S.a2hs={...(S.a2hs||{}),done:1};persist();track('open-installed-ios');}
 /* Android, opened from the install link: a one-tap install screen before anything else */
 /* Android browsers: only Chrome (and Samsung Internet, Edge) offer one-tap install. Others get "Open in Chrome". */
 const UA=navigator.userAgent;
 const isAndroid=()=>/Android/i.test(UA);
-const canOneTap=()=>/Chrome\/\d+/.test(UA)&&!/(HeyTapBrowser|OppoBrowser|OnePlusBrowser|MiuiBrowser|XiaoMi|VivoBrowser|UCBrowser|OPR\/|OPX\/|Opera|YaBrowser|Firefox|DuckDuckGo|Brave|PhxBrowser|HiBrowser|HuaweiBrowser|QQBrowser|Instagram|FBAN|FBAV|LinkedInApp|Line\/|wv\)|Version\/\d)/.test(UA);
+const isSamsung=()=>/SamsungBrowser/i.test(navigator.userAgent);
+const canOneTap=()=>/Chrome\/\d+/.test(UA)&&!isSamsung()&&!/(HeyTapBrowser|OppoBrowser|OnePlusBrowser|MiuiBrowser|XiaoMi|VivoBrowser|UCBrowser|OPR\/|OPX\/|Opera|YaBrowser|Firefox|DuckDuckGo|Brave|PhxBrowser|HiBrowser|HuaweiBrowser|QQBrowser|Instagram|FBAN|FBAV|LinkedInApp|Line\/|wv\)|Version\/\d)/.test(UA);
 const chromeIntent=()=>{const u=location.origin+location.pathname.replace(/[^/]*$/,'')+'install/';return 'intent://'+u.replace(/^https?:\/\//,'')+'#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url='+encodeURIComponent(u)+';end';};
 function openInChrome(){track('open-in-chrome');location.href=chromeIntent();}
 function androidInstallScreen(){
@@ -2278,13 +2286,13 @@ function androidInstallScreen(){
      <div class="inst-word">oral<b>watch</b></div>
      <p class="inst-tag">Dental evidence in three minutes a day</p>
      <button class="inst-btn" id="inst-chrome">Open in Chrome to install</button>
-     <p class="inst-note">This browser can't install apps. Chrome will open OralWatch with a one-tap <b>Install</b> button.</p>
-     <button class="inst-skip" id="inst-short" style="margin-top:6px">Or add a shortcut in this browser</button>
+     <p class="inst-note">${isSamsung()?'Samsung Internet\'s installer is blocked by Google Play Protect on many phones. Chrome installs OralWatch safely with one tap.':'This browser can\'t install apps. Chrome will open OralWatch with a one-tap <b>Install</b> button.'}</p>
+     ${isSamsung()?'':'<button class="inst-skip" id="inst-short" style="margin-top:6px">Or add a shortcut in this browser</button>'}
      <button class="inst-skip" id="inst-skip" style="margin-top:4px">Continue in this browser</button>`;
     document.body.appendChild(o);
     const done=()=>{o.classList.add('out');setTimeout(()=>o.remove(),450);};
     $('inst-chrome').onclick=openInChrome;
-    $('inst-short').onclick=()=>{track('install-shortcut');o.querySelector('.inst-note').innerHTML='Tap this browser\'s menu (<b>☰</b> at the bottom, or <b>⋮</b> at the top) and choose <b>Add to Home screen</b>. The shortcut opens OralWatch inside this browser; for the full-screen app, use <b>Open in Chrome</b>.';$('inst-short').remove();};
+    if($('inst-short'))$('inst-short').onclick=()=>{track('install-shortcut');o.querySelector('.inst-note').innerHTML='Tap this browser\'s menu (<b>☰</b> at the bottom, or <b>⋮</b> at the top) and choose <b>Add to Home screen</b>. The shortcut opens OralWatch inside this browser; for the full-screen app, use <b>Open in Chrome</b>.';$('inst-short').remove();};
     $('inst-skip').onclick=()=>{done();track('install-skip');};
     track('install-otherbrowser');
     return;
@@ -2335,7 +2343,7 @@ if(new URLSearchParams(location.search).has('install')&&!isStandalone()){
   history.replaceState(null,'',location.pathname);
   track('install-link');
   /* iPhone: let them read first; the picture guide appears after 5 swipes (see maybeA2HS). Android: offer one-tap install straight away. */
-  if(!isIOS())androidInstallScreen();
+  if(!isIOS()){a2hsThisVisit=true;androidInstallScreen();}
 }
 async function loadCards(){
   for(const u of CARDS_URLS){
@@ -2457,11 +2465,12 @@ if('serviceWorker' in navigator&&location.protocol==='https:'&&!pushReady()){add
 const BADGE_MAX=99, hasBadge=()=>'setAppBadge' in navigator;
 var badgeLast=-1, badgeT=0;
 function badgeSoon(){clearTimeout(badgeT);badgeT=setTimeout(updateBadge,600);}
+function badgeDue(){const g=S.goal||20,y=S.days[todayKey(1)]||0;return Math.max(0,g+Math.max(0,g-y)-readToday());}
 function badgeCount(){const seen=new Set(S.seen),hid=S.hidden||{};return allReleased().filter(c=>!seen.has(c.id)&&!hid[c.id]).length;}
 function updateBadge(){
   try{
     if(!liveCards.length)return;                       /* wait for the live library, or the count would be too low */
-    const n=S.badgeOff?0:Math.min(badgeCount(),BADGE_MAX);
+    const n=S.badgeOff?0:Math.min(badgeCount(),badgeDue(),BADGE_MAX);
     if(hasBadge()&&n!==badgeLast){badgeLast=n;(n?navigator.setAppBadge(n):navigator.clearAppBadge()).catch(()=>{});}
     saveBadgeState();
   }catch(e){}
@@ -2471,7 +2480,7 @@ function saveBadgeState(){
   try{
     if(!('caches' in window))return;
     const seen=new Set(S.seen),hid=S.hidden||{};
-    const st={seen:S.seen.slice(-4000),hidden:Object.keys(hid),lib:LIB.filter(c=>!seen.has(c.id)&&!hid[c.id]).length,off:!!S.badgeOff,max:BADGE_MAX};
+    const st={seen:S.seen.slice(-4000),hidden:Object.keys(hid),lib:LIB.filter(c=>!seen.has(c.id)&&!hid[c.id]).length,off:!!S.badgeOff,max:BADGE_MAX,goal:S.goal||20,days:{[todayKey()]:readToday(),[todayKey(1)]:S.days[todayKey(1)]||0,[todayKey(2)]:S.days[todayKey(2)]||0}};
     const body=JSON.stringify(st); if(body===badgeSaved)return; badgeSaved=body;
     caches.open('badge-state').then(c=>c.put('badge-state.json',new Response(body,{headers:{'content-type':'application/json'}}))).catch(()=>{});
   }catch(e){}
@@ -2479,13 +2488,14 @@ function saveBadgeState(){
 function badgeRow(){
   if(!hasBadge())return '';
   const needPerm=isIOS()&&'Notification' in window&&Notification.permission!=='granted';
-  const lab=S.badgeOff?'Unread count on app icon: off (tap to turn on)':needPerm?(Notification.permission==='denied'?'Unread count on app icon: allow notifications in Settings':'Show unread count on app icon (tap to allow)'):'Unread count on app icon: on (tap to turn off)';
+  const lab=S.badgeOff?'Cards-left count on app icon: off (tap to turn on)':needPerm?(Notification.permission==='denied'?'Cards-left count on app icon: allow notifications in Settings':'Show cards left today on app icon (tap to allow)'):'Cards-left count on app icon: on (tap to turn off)';
   return `<h3>App icon</h3><div class="grid"><button id="p-badge">${esc(lab)}</button></div>`;
 }
 function toggleBadge(){
   const needPerm=isIOS()&&'Notification' in window&&Notification.permission!=='granted';
   if(!S.badgeOff&&needPerm){
     if(Notification.permission==='denied'){toast('Allow notifications for OralWatch in iPhone Settings to see the count');return;}
+    if(pushReady()){closeSheet();askPush();return;}
     Notification.requestPermission().then(()=>{badgeLast=-1;updateBadge();profile();}).catch(()=>{}); return;
   }
   S.badgeOff=!S.badgeOff;badgeLast=-1;persist();if(typeof syncSoon==='function')syncSoon();track(S.badgeOff?'badge-off':'badge-on');
