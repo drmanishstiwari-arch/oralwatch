@@ -15,7 +15,7 @@ jobs:
           fetch-depth: 0
       - name: Build and send the notification
         env:
-          ONESIGNAL_APP_ID: ${{ vars.ONESIGNAL_APP_ID }}
+          ONESIGNAL_APP_ID: ${{ vars.ONESIGNAL_APP_ID || '7603b4d1-30bd-4b73-9439-ccdbd1246a38' }}
           ONESIGNAL_API_KEY: ${{ secrets.ONESIGNAL_API_KEY }}
           BEFORE: ${{ github.event.before }}
         run: |

@@ -15,8 +15,4 @@ The app asks readers once (at the 6th card of a visit) whether they want notific
 - **Weekly reminders:** Tuesday 7:30 pm join invitation for guests; Friday 7:30 pm add-to-home-screen reminder for browser users.
 - **Announcement:** a one-off message, run by hand (dry run by default).
 
-Nothing is shown or sent until OneSignal is set up for OralWatch:
-
-1. In OneSignal, add a new Web app for `https://oralwatch.drmanishtiwari.com` (Typical site; it must be its own app, separate from FlapShots).
-2. Put its App ID (and Safari Web ID, if shown) in `OS_APP` and `OS_SAFARI` near the "Push notifications" comment in `index.html`.
-3. In this repository's Settings > Secrets and variables > Actions, add the variable `ONESIGNAL_APP_ID` and the secret `ONESIGNAL_API_KEY` (OneSignal > Settings > Keys & IDs > App API key).
+OralWatch has its own OneSignal app (App ID `7603b4d1-30bd-4b73-9439-ccdbd1246a38`, set up 26 Dec 2026 as a Custom code web app for https://oralwatch.drmanishtiwari.com). The app ID is in `index.html` and the workflows. The one thing still needed for the workflows to send is the repository secret `ONESIGNAL_API_KEY` (OneSignal > OralWatch > Settings > Keys & IDs > App API key) in Settings > Secrets and variables > Actions; without it they skip and send nothing.

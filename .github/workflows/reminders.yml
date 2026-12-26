@@ -24,7 +24,7 @@ jobs:
     steps:
       - name: Send the reminder
         env:
-          ONESIGNAL_APP_ID: ${{ vars.ONESIGNAL_APP_ID }}
+          ONESIGNAL_APP_ID: ${{ vars.ONESIGNAL_APP_ID || '7603b4d1-30bd-4b73-9439-ccdbd1246a38' }}
           ONESIGNAL_API_KEY: ${{ secrets.ONESIGNAL_API_KEY }}
           KIND: ${{ github.event.inputs.kind || (github.event.schedule == '0 14 * * 2' && 'join' || 'install') }}
           DRY: ${{ github.event.inputs.dry_run || 'no' }}

@@ -2379,10 +2379,10 @@ async function refreshLive(){
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')refreshLive();});
 })();
 /* ---- Push notifications (OneSignal), as in FlapShots. The SDK shares sw.js; a soft question comes first, the browser's own prompt only on "Yes".
-   Nothing loads until OS_APP holds OralWatch's own OneSignal App ID (OneSignal > Settings > Keys & IDs).
+   OS_APP is OralWatch's own OneSignal app (set up 26 Dec 2026, separate from FlapShots).
    What readers get (sent by the GitHub workflows in .github): an alert when new cards are added; a paper of the day on other mornings;
    a midday and an evening reminder only on days they haven't read a card (switch in Profile); a Sunday round-up for readers away a while. ---- */
-const OS_APP='', OS_SAFARI='';
+const OS_APP='7603b4d1-30bd-4b73-9439-ccdbd1246a38', OS_SAFARI='web.onesignal.auto.25811132-3882-4d1b-a1e7-3632ed052841';
 const pushOK=()=>'Notification' in window&&'serviceWorker' in navigator&&'PushManager' in window&&location.protocol==='https:';
 const pushReady=()=>!!OS_APP&&pushOK();
 window.OneSignalDeferred=window.OneSignalDeferred||[];
